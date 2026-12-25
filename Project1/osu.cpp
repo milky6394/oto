@@ -9,1380 +9,386 @@
 #include "bling.h"
 #include "san.h"
 
-#define SELECT_X 4
-#define SELECT_Y 2
-#define ZURE 0
-#define WINDOW_X 640
-#define WINDOW_Y 700
+#include <algorithm>
+#include <array>
+#include <memory>
+#include <vector>
+
+constexpr int SELECT_X = 4;
+constexpr int SELECT_Y = 2;
+constexpr float ZURE = 0.0f;
+constexpr int WINDOW_X = 640;
+constexpr int WINDOW_Y = 700;
+
+enum class GameState {
+    Title,
+    HowToPlay,
+    Select,
+    Playing,
+    Clear,
+    Result
+};
+
+struct ExtraNote {
+    int lane;
+    float beatIndex;
+};
+
+struct SongData {
+    const char* soundFile;
+    int soundHandle;
+    int previewPos;
+    const int (*chart)[LANE_COUNT];
+    int chartRows;
+    float noteSpacing;
+    float startSec;
+    float startSecOffset;
+    float offsetZ;
+    std::vector<ExtraNote> extraNotes;
+};
 
 class GameControl {
 public:
-    Blue1* bl1[3000];
-    Blue2* bl2[3000];
-    Blue3* bl3[3000];
-    Blue4* bl4[3000];
-    Blue5* bl5[100];
-    Blue6* bl6[100];
-    Blue7* bl7[100];
-    Blue8* bl8[100];
-    Blue9* bl9[10];
-    Green1* gr1[3000];
-    Green2* gr2[3000];
-    Green3* gr3[3000];
-    Green4* gr4[3000];
-    Red* re[5];
-    Combo* co;
-    Moto* mo;
-
-    int state;
-    int titlegh, cleargh, gamegh, howgh, checkgh, selectgh1, selectgh2;
-    int FontHandle;
-    int vtl, god, idol, chelly, kick, gray, bling, rgb;
-    int black1, black2, black3, black4;
-    int selectmusic[SELECT_Y][SELECT_X] = {};
-    int trix=180, triy=70;
-    int rightok, leftok, upok, downok;
-    bool pushright, pushleft, pushup, pushdown, pushFlag;
-    int selectx = 0, selecty = 0;
-    int volume = 180;
-    int longnote;
-    bool check = false;
-
-    bool PushRight() {
-        if (CheckHitKey(KEY_INPUT_RIGHT)) {
-            if (!pushright) {
-                pushright = true;
-                return true;
-            }
-        }
-        else {
-            pushright = false;
-        }
-        return false;
-    }
-    bool PushLeft() {
-        if (CheckHitKey(KEY_INPUT_LEFT)) {
-            if (!pushleft) {
-                pushleft = true;
-                return true;
-            }
-        }
-        else {
-            pushleft = false;
-        }
-        return false;
-    }
-    bool PushUp() {
-        if (CheckHitKey(KEY_INPUT_UP)) {
-            if (!pushup) {
-                pushup = true;
-                return true;
-            }
-        }
-        else {
-            pushup = false;
-        }
-        return false;
-    }
-    bool PushDown() {
-        if (CheckHitKey(KEY_INPUT_DOWN)) {
-            if (!pushdown) {
-                pushdown = true;
-                return true;
-            }
-        }
-        else {
-            pushdown = false;
-        }
-        return false;
-    }
-    bool PushSpace() {
-        if (CheckHitKey(KEY_INPUT_SPACE)) {
-            if (!pushFlag) {
-                pushFlag = true;
-                return true;
-            }
-        }
-        else {
-            pushFlag = false;
-        }
-        return false;
-    }
-    //二回押されること防止
-    int keyright() {
-        rightok = 0;
-        for (int i = 0; i < SELECT_Y; i++) {
-            rightok = rightok + selectmusic[i][SELECT_X -1];
-        }
-        return rightok;
-    }
-    int keyleft() {
-        leftok = 0;
-        for (int i = 0; i < SELECT_Y; i++) {
-            leftok = leftok + selectmusic[i][0];
-        }
-        return leftok;
-    }
-    int keyup() {
-        upok = 0;
-        for (int i = 0; i < SELECT_X; i++) {
-            upok = upok + selectmusic[0][i];
-        }
-        return upok;
-    }
-    int keydown() {
-        downok = 0;
-        for (int i = 0; i < SELECT_X; i++) {
-            downok = downok+selectmusic[SELECT_Y -1][i];
-        }
-        return downok;
-    }
-    //選択画面の端っこにきたかどうか判定
-    void sousax() {
-        for (int i = 0; i < SELECT_Y; i++) {
-            for (int j = 0; j < SELECT_X; j++) {
-                if (selectmusic[i][j])selectx = j;
-            }
-        }
-    }
-    void sousay() {
-        for (int i = 0; i < SELECT_Y; i++) {
-            for (int j = 0; j < SELECT_X; j++) {
-                if (selectmusic[i][j])selecty = i;
-            }
-        }
-        if (selecty == 1) {
-            triy = 340;
-        }
-        if (selecty == 0) {
-            triy = 70;
-        }
-    }
-    //今カーソルがどこにいるか走査
-
-    GameControl() {
-        state = 2;
-        titlegh = LoadGraph("Title.png");
-        cleargh = LoadGraph("Clear.png");
-        gamegh = LoadGraph("Game.png");
-        selectgh1 = LoadGraph("Select1.png");
-        selectgh2 = LoadGraph("Select2.png");
-        howgh = LoadGraph("How.png");
-        checkgh = LoadGraph("Check.png");
-        FontHandle = CreateFontToHandle(NULL, 40, 3);
-        vtl = LoadSoundMem("vtl.mp3");
-        god = LoadSoundMem("god.mp3");
-        kick = LoadSoundMem("Kick.mp3");
-        idol = LoadSoundMem("idol.mp3");
-        chelly = LoadSoundMem("chelly.mp3");
-        gray = LoadSoundMem("gray.mp3");
-        bling = LoadSoundMem("Bling.mp3");
-        rgb = LoadSoundMem("sangensyoku.mp3");
+    GameControl()
+        : state(GameState::Title),
+          titlegh(LoadGraph("Title.png")),
+          cleargh(LoadGraph("Clear.png")),
+          gamegh(LoadGraph("Game.png")),
+          howgh(LoadGraph("How.png")),
+          checkgh(LoadGraph("Check.png")),
+          selectgh1(LoadGraph("Select1.png")),
+          selectgh2(LoadGraph("Select2.png")),
+          fontHandle(CreateFontToHandle(NULL, 40, 3)),
+          selectX(0),
+          selectY(0),
+          volume(180),
+          confirmingStart(false) {
+        noteResources.Load();
+        blackTimer.fill(0);
+        InitSongs();
     }
 
     ~GameControl() {
-            for (int j = 0; j < 4; j++) {
-                for (int i = 0; i < 3000; i++) {
-                    switch (j) {
-                    case 0:
-                        delete bl1[i];
-                        break;
-                    case 1:
-                        delete bl2[i];
-                        break;
-                    case 2:
-                        delete bl3[i];
-                        break;
-                    case 3:
-                        delete bl4[i];
-                        break;
-                    }
-                }
+        notes.clear();
+        for (SongData& song : songs) {
+            if (song.soundHandle != -1) {
+                DeleteSoundMem(song.soundHandle);
+                song.soundHandle = -1;
             }
-            if (selectmusic[0][0]) {
-                delete bl5[0];
-                delete bl5[1];
-                delete bl6[0];
-                delete bl7[0];
-                delete bl7[1];
-                delete bl8[0];
-                delete bl8[1];
-            }
-            if (selectmusic[0][1]) {
-                delete bl6[0];
-                delete bl6[1];
-                delete bl6[2];
-                delete bl6[3];
-                delete bl6[4];
-                delete bl6[5];
-                delete bl6[6];
-                delete bl6[7];
-                delete bl6[8];
-                delete bl6[9];
-                delete bl6[10];
-                delete bl6[11];
-                delete bl7[0];
-                delete bl7[1];
-                delete bl7[2];
-                delete bl7[3];
-                delete bl7[4];
-                delete bl7[5];
-                delete bl7[6];
-                delete bl7[7];
-                delete bl7[8];
-                delete bl7[9];
-                delete bl7[10];
-                delete bl7[11];
-                delete bl7[12];
-                delete bl7[13];
-                delete bl7[14];
-                delete bl7[15];
-                delete bl7[16];
-                delete bl7[17];
-                delete bl7[18];
-                delete bl7[19];
-            }
-            if (selectmusic[1][0]) {
-                delete bl5[0];
-                delete bl6[0];
-                delete bl6[1];
-                delete bl7[0];
-                delete bl7[1];
-                delete bl8[0];
-            }
-
-        DeleteSoundMem(vtl);
-        DeleteSoundMem(god);
-        DeleteSoundMem(idol);
-        DeleteSoundMem(chelly);
-        DeleteSoundMem(kick);
-        DeleteSoundMem(gray);
-        DeleteSoundMem(bling);
-        DeleteSoundMem(rgb);
+        }
+        noteResources.Release();
         InitGraph();
-        DeleteFontToHandle(FontHandle);
+        if (fontHandle != -1) {
+            DeleteFontToHandle(fontHandle);
+        }
     }
 
-    void Game() {
-        if (CheckHitKey(KEY_INPUT_UP)) {
-            volume = volume+10;
+    void Update() {
+        input.Update();
+
+        switch (state) {
+        case GameState::Title:
+            UpdateTitle();
+            break;
+        case GameState::HowToPlay:
+            UpdateHowToPlay();
+            break;
+        case GameState::Select:
+            UpdateSelect();
+            break;
+        case GameState::Playing:
+            UpdatePlaying();
+            break;
+        case GameState::Clear:
+            UpdateClear();
+            break;
+        case GameState::Result:
+            UpdateResult();
+            break;
         }
-        if (CheckHitKey(KEY_INPUT_DOWN)) {
-            volume = volume-10;
+    }
+
+private:
+    InputManager input;
+    NoteResources noteResources;
+    PlayStats stats;
+    std::vector<SongData> songs;
+    std::vector<std::unique_ptr<Note>> notes;
+    std::array<int, LANE_COUNT> blackTimer;
+
+    GameState state;
+    int titlegh, cleargh, gamegh, howgh, checkgh, selectgh1, selectgh2;
+    int fontHandle;
+    int selectX, selectY;
+    int volume;
+    bool confirmingStart;
+
+    void InitSongs() {
+        // Index order: row * SELECT_X + col
+        songs = {
+            // (0, 0): Virtual to LIVE
+            {
+                "vtl.mp3", -1, 1730000, live, LIVE_X, VTLNOTE, static_cast<float>(LIVE), 0.0f, static_cast<float>(VTLZ),
+                {
+                    { 0, 171.5f - 6.0f }, { 1, 587.5f - 6.0f }, { 0, 575.5f - 6.0f },
+                    { 2, 571.5f - 6.0f }, { 2, 603.5f - 6.0f }, { 3, 591.5f - 6.0f },
+                    { 3, 555.5f - 6.0f }
+                }
+            },
+            // (0, 1): God knows...
+            {
+                "god.mp3", -1, 1603000, knows, GOD_X, KNOWNOTE, static_cast<float>(KNOWS), -3.5f, static_cast<float>(KNOWSZ),
+                {
+                    { 1, 96.5f },   { 2, 98.5f },   { 1, 100.5f },  { 2, 102.5f },
+                    { 1, 104.5f },  { 2, 106.5f },  { 1, 108.5f },  { 2, 110.5f },
+                    { 1, 114.5f },  { 2, 112.5f },  { 1, 118.5f },  { 2, 116.5f },
+                    { 1, 122.5f },  { 2, 120.5f },  { 1, 126.5f },  { 2, 124.5f },
+                    { 2, 224.5f },  { 2, 226.5f },  { 2, 228.5f },  { 2, 230.5f },
+                    { 2, 232.5f },  { 2, 234.5f },  { 2, 236.5f },  { 2, 238.5f },
+                    { 1, 1706.5f }, { 2, 1708.5f }, { 1, 1710.5f }, { 2, 1712.5f },
+                    { 1, 1714.5f }, { 2, 1716.5f }, { 1, 1718.5f }, { 2, 1720.5f }
+                }
+            },
+            // (0, 2): Senbonzakura
+            {
+                "chelly.mp3", -1, 1371000, blossom, CHELLY_X, CHELLYNOTE, static_cast<float>(CHELLY), 0.0f, static_cast<float>(CHELLYZ),
+                {}
+            },
+            // (0, 3): Kagirinaku Haiiro e
+            {
+                "gray.mp3", -1, 2850000, hai, GRAY_X, GRAYNOTE, static_cast<float>(GRAY), 0.0f, static_cast<float>(GRAYZ),
+                {}
+            },
+            // (1, 0): KICK BACK
+            {
+                "Kick.mp3", -1, 1250000, back, KICK_X, KICKNOTE, static_cast<float>(KICK), 0.0f, static_cast<float>(KICKZ),
+                {}
+            },
+            // (1, 1): Idol
+            {
+                "idol.mp3", -1, 1385000, osi, IDOL_X, IDOLNOTE, static_cast<float>(IDOL), 0.0f, static_cast<float>(IDOLZ),
+                {
+                    { 0, 495.5f - 6.0f }, { 1, 167.5f - 6.0f }, { 1, 199.5f - 6.0f },
+                    { 2, 175.5f - 6.0f }, { 2, 207.5f - 6.0f }, { 3, 495.5f - 6.0f }
+                }
+            },
+            // (1, 2): Bling-Bang-Bang-Born
+            {
+                "Bling.mp3", -1, 1497000, bom, BLING_X, BLINGNOTE, static_cast<float>(BLING), 0.0f, static_cast<float>(BLINGZ),
+                {}
+            },
+            // (1, 3): Sangensyoku
+            {
+                "sangensyoku.mp3", -1, 0, san, RGB_X, RGBNOTE, static_cast<float>(RGB), 0.0f, static_cast<float>(RGBZ),
+                {}
+            }
+        };
+
+        for (SongData& song : songs) {
+            song.soundHandle = LoadSoundMem(song.soundFile);
         }
+    }
+
+    SongData& GetSelectedSong() {
+        return songs[selectY * SELECT_X + selectX];
+    }
+
+    void StopAllSounds() {
+        for (const SongData& song : songs) {
+            StopSoundMem(song.soundHandle);
+        }
+    }
+
+    void PlaySelectedPreview() {
+        StopAllSounds();
+        const SongData& song = GetSelectedSong();
+        SetCurrentPositionSoundMem(song.previewPos, song.soundHandle);
+        PlaySoundMem(song.soundHandle, DX_PLAYTYPE_BACK, FALSE);
+    }
+
+    void StartSelectedSong() {
+        StopAllSounds();
+        notes.clear();
+        stats.Reset();
+        blackTimer.fill(0);
+
+        const SongData& song = GetSelectedSong();
+        const float baseY = (song.startSec + song.startSecOffset) * 780.0f + song.offsetZ + ZURE;
+
+        for (int row = 0; row < song.chartRows; ++row) {
+            for (int lane = 0; lane < LANE_COUNT; ++lane) {
+                const int cell = song.chart[row][lane];
+                if (cell == 1) {
+                    const float y = baseY - static_cast<float>(row) * song.noteSpacing;
+                    notes.push_back(std::make_unique<TapNote>(lane, y));
+                }
+                else if (cell > 1) {
+                    const float y = baseY - static_cast<float>(row + cell - 1) * song.noteSpacing;
+                    notes.push_back(std::make_unique<LongNote>(lane, y, cell, song.noteSpacing));
+                }
+            }
+        }
+
+        for (const ExtraNote& extra : song.extraNotes) {
+            const float y = baseY - extra.beatIndex * song.noteSpacing;
+            notes.push_back(std::make_unique<TapNote>(extra.lane, y));
+        }
+
+        SetCurrentPositionSoundMem(static_cast<int>(24000 * song.startSec), song.soundHandle);
+        PlaySoundMem(song.soundHandle, DX_PLAYTYPE_BACK, FALSE);
+        confirmingStart = false;
+        state = GameState::Playing;
+    }
+
+    void UpdatePlaying() {
+        if (input.IsHeld(KEY_INPUT_UP)) {
+            volume = (std::min)(255, volume + 10);
+        }
+        if (input.IsHeld(KEY_INPUT_DOWN)) {
+            volume = (std::max)(0, volume - 10);
+        }
+        if (input.IsHeld(KEY_INPUT_A)) {
+            stats.autoMode = true;
+        }
+        if (input.IsHeld(KEY_INPUT_Q)) {
+            stats.autoMode = false;
+        }
+
+        const SongData& song = GetSelectedSong();
+        ChangeVolumeSoundMem(volume, song.soundHandle);
+
         DrawGraph(90, 0, gamegh, TRUE);
-        if (CheckHitKey(KEY_INPUT_A)) {
-            co->demo = 1;
-        }
-        if (CheckHitKey(KEY_INPUT_Q)) {
-            co->demo = 0;
-        }
-        //A押したらオートモード　Q押したら戻る
-        if (selectmusic[0][0]) {
-            ChangeVolumeSoundMem(volume, vtl);
-            for (int j = 0; j < LIVE_Y; j++) {
-                for (int i = 0; i < LIVE_X; i++) {
-                    if (live[i][j] == 1) {
-                        switch (j) {
-                        case 0:
-                            bl1[i]->All();
-                            break;
-                        case 1:
-                            bl2[i]->All();
-                            break;
-                        case 2:
-                            bl3[i]->All();
-                            break;
-                        case 3:
-                            bl4[i]->All();
-                            break;
-                        }
-                    }
-                    else if (live[i][j] > 0) {
-                        switch (j) {
-                        case 0:
-                            gr1[i]->All();
-                            break;
-                        case 1:
-                            gr2[i]->All();
-                            break;
-                        case 2:
-                            gr3[i]->All();
-                            break;
-                        case 3:
-                            gr4[i]->All();
-                            break;
-                        }
-                    }
-                }
+
+        // Highlight pressed lanes and update long-note bottom mask
+        for (int lane = 0; lane < LANE_COUNT; ++lane) {
+            if (input.IsHeld(LANE_KEYS[lane])) {
+                DrawBox(130 + lane * 100, 570, 230 + lane * 100, 620, GetColor(180, 180, 230), TRUE);
+                blackTimer[lane] = 2;
             }
-            bl5[0]->All();
-            bl5[1]->All();
-            bl6[0]->All();
-            bl7[0]->All();
-            bl7[1]->All();
-            bl8[0]->All();
-            bl8[1]->All();
-            if (gr2[LIVE_X - 1]->live == false) {
-                state = 3;
-            }
-        }
-        else if (selectmusic[0][1]) {
-            ChangeVolumeSoundMem(volume, god);
-            for (int j = 0; j < GOD_Y; j++) {
-                for (int i = 0; i < GOD_X; i++) {
-                    if (knows[i][j] == 1) {
-                        switch (j) {
-                        case 0:
-                            bl1[i]->All();
-                            break;
-                        case 1:
-                            bl2[i]->All();
-                            break;
-                        case 2:
-                            bl3[i]->All();
-                            break;
-                        case 3:
-                            bl4[i]->All();
-                            break;
-                        }
-                    }
-                    else if (knows[i][j] > 0) {
-                        switch (j) {
-                        case 0:
-                            gr1[i]->All();
-                            break;
-                        case 1:
-                            gr2[i]->All();
-                            break;
-                        case 2:
-                            gr3[i]->All();
-                            break;
-                        case 3:
-                            gr4[i]->All();
-                            break;
-                        }
-                    }
-                }
-            }
-            bl6[0]->All();
-            bl6[1]->All();
-            bl6[2]->All();
-            bl6[3]->All();
-            bl6[4]->All();
-            bl6[5]->All();
-            bl6[6]->All();
-            bl6[7]->All();
-            bl6[8]->All();
-            bl6[9]->All();
-            bl6[10]->All();
-            bl6[11]->All();
-            bl7[0]->All();
-            bl7[1]->All();
-            bl7[2]->All();
-            bl7[3]->All();
-            bl7[4]->All();
-            bl7[5]->All();
-            bl7[6]->All();
-            bl7[7]->All();
-            bl7[8]->All();
-            bl7[9]->All();
-            bl7[10]->All();
-            bl7[11]->All();
-            bl7[12]->All();
-            bl7[13]->All();
-            bl7[14]->All();
-            bl7[15]->All();
-            bl7[16]->All();
-            bl7[17]->All();
-            bl7[18]->All();
-            bl7[19]->All();
-            if (bl1[GOD_X - 1]->live == false) {
-                state = 3;
-            }
-        }
-        else if (selectmusic[1][1]) {
-            ChangeVolumeSoundMem(volume, idol);
-            for (int j = 0; j < IDOL_Y; j++) {
-                for (int i = 0; i < IDOL_X; i++) {
-                    if (osi[i][j] == 1) {
-                        switch (j) {
-                        case 0:
-                            bl1[i]->All();
-                            break;
-                        case 1:
-                            bl2[i]->All();
-                            break;
-                        case 2:
-                            bl3[i]->All();
-                            break;
-                        case 3:
-                            bl4[i]->All();
-                            break;
-                        }
-                    }
-                    else if (osi[i][j] > 0) {
-                        switch (j) {
-                        case 0:
-                            gr1[i]->All();
-                            break;
-                        case 1:
-                            gr2[i]->All();
-                            break;
-                        case 2:
-                            gr3[i]->All();
-                            break;
-                        case 3:
-                            gr4[i]->All();
-                            break;
-                        }
-                    }
-                }
-            }
-            bl5[0]->All();
-            bl6[0]->All();
-            bl6[1]->All();
-            bl7[0]->All();
-            bl7[1]->All();
-            bl8[0]->All();
-            if (bl1[IDOL_X - 1]->live == false) {
-                state = 3;
-            }
-        }
-        else if (selectmusic[0][2]) {
-            ChangeVolumeSoundMem(volume, chelly);
-            for (int j = 0; j < CHELLY_Y; j++) {
-                for (int i = 0; i < CHELLY_X; i++) {
-                    if (blossom[i][j] == 1) {
-                        switch (j) {
-                        case 0:
-                            bl1[i]->All();
-                            break;
-                        case 1:
-                            bl2[i]->All();
-                            break;
-                        case 2:
-                            bl3[i]->All();
-                            break;
-                        case 3:
-                            bl4[i]->All();
-                            break;
-                        }
-                    }
-                    else if (blossom[i][j] > 0) {
-                        switch (j) {
-                        case 0:
-                            gr1[i]->All();
-                            break;
-                        case 1:
-                            gr2[i]->All();
-                            break;
-                        case 2:
-                            gr3[i]->All();
-                            break;
-                        case 3:
-                            gr4[i]->All();
-                            break;
-                        }
-                    }
-                }
-            }
-            if (bl2[CHELLY_X - 1]->live == false) {
-                state = 3;
-            }
-        }
-        else if (selectmusic[1][0]) {
-            ChangeVolumeSoundMem(volume, kick);
-            for (int j = 0; j < KICK_Y; j++) {
-                for (int i = 0; i < KICK_X; i++) {
-                    if (back[i][j] == 1) {
-                        switch (j) {
-                        case 0:
-                            bl1[i]->All();
-                            break;
-                        case 1:
-                            bl2[i]->All();
-                            break;
-                        case 2:
-                            bl3[i]->All();
-                            break;
-                        case 3:
-                            bl4[i]->All();
-                            break;
-                        }
-                    }
-                    else if (back[i][j] > 0) {
-                        switch (j) {
-                        case 0:
-                            gr1[i]->All();
-                            break;
-                        case 1:
-                            gr2[i]->All();
-                            break;
-                        case 2:
-                            gr3[i]->All();
-                            break;
-                        case 3:
-                            gr4[i]->All();
-                            break;
-                        }
-                    }
-                }
-            }
-            if (bl4[KICK_X - 1]->live == false) {
-                state = 3;
-            }
-        }
-        else if (selectmusic[0][3]) {
-            ChangeVolumeSoundMem(volume, gray);
-            for (int j = 0; j < GRAY_Y; j++) {
-                for (int i = 0; i < GRAY_X; i++) {
-                    if (hai[i][j] == 1) {
-                        switch (j) {
-                        case 0:
-                            bl1[i]->All();
-                            break;
-                        case 1:
-                            bl2[i]->All();
-                            break;
-                        case 2:
-                            bl3[i]->All();
-                            break;
-                        case 3:
-                            bl4[i]->All();
-                            break;
-                        }
-                    }
-                    else if (hai[i][j] > 0) {
-                        switch (j) {
-                        case 0:
-                            gr1[i]->All();
-                            break;
-                        case 1:
-                            gr2[i]->All();
-                            break;
-                        case 2:
-                            gr3[i]->All();
-                            break;
-                        case 3:
-                            gr4[i]->All();
-                            break;
-                        }
-                    }
-                }
-            }
-            if (bl1[GRAY_X - 1]->live == false) {
-                state = 3;
-            }
-        }
-        else if (selectmusic[1][2]) {
-            ChangeVolumeSoundMem(volume, bling);
-            for (int j = 0; j < BLING_Y; j++) {
-                for (int i = 0; i < BLING_X; i++) {
-                    if (bom[i][j] == 1) {
-                        switch (j) {
-                        case 0:
-                            bl1[i]->All();
-                            break;
-                        case 1:
-                            bl2[i]->All();
-                            break;
-                        case 2:
-                            bl3[i]->All();
-                            break;
-                        case 3:
-                            bl4[i]->All();
-                            break;
-                        }
-                    }
-                    else if (bom[i][j] > 0) {
-                        switch (j) {
-                        case 0:
-                            gr1[i]->All();
-                            break;
-                        case 1:
-                            gr2[i]->All();
-                            break;
-                        case 2:
-                            gr3[i]->All();
-                            break;
-                        case 3:
-                            gr4[i]->All();
-                            break;
-                        }
-                    }
-                }
-            }
-            if (bl2[BLING_X - 1]->live == false) {
-                state = 3;
-            }
-        }
-        else if (selectmusic[1][3]) {
-        ChangeVolumeSoundMem(volume, rgb);
-        for (int j = 0; j < RGB_Y; j++) {
-            for (int i = 0; i < RGB_X; i++) {
-                if (san[i][j] == 1) {
-                    switch (j) {
-                    case 0:
-                        bl1[i]->All();
-                        break;
-                    case 1:
-                        bl2[i]->All();
-                        break;
-                    case 2:
-                        bl3[i]->All();
-                        break;
-                    case 3:
-                        bl4[i]->All();
-                        break;
-                    }
-                }
-                else if (san[i][j] > 0) {
-                    switch (j) {
-                    case 0:
-                        gr1[i]->All();
-                        break;
-                    case 1:
-                        gr2[i]->All();
-                        break;
-                    case 2:
-                        gr3[i]->All();
-                        break;
-                    case 3:
-                        gr4[i]->All();
-                        break;
-                    }
-                }
-            }
-        }
-        if (bl2[RGB_X - 1]->live == false) {
-            state = 3;
-        }
         }
 
+        // Update and draw notes
+        std::array<bool, LANE_COUNT> laneConsumed = { false, false, false, false };
+        bool anyLive = false;
+        for (const auto& note : notes) {
+            note->UpdateAndDraw(input, noteResources, stats, laneConsumed);
+            if (note->IsLive()) {
+                anyLive = true;
+            }
+        }
 
-        DrawBox(0, 0, 130, WINDOW_Y, GetColor(128, 128, 128), true);
-        DrawBox(530, 0, WINDOW_X, WINDOW_Y, GetColor(128, 128, 128), true);
-        DrawBox(130, 570, 531, 620, GetColor(255, 0, 255), false);
-        DrawLine(130, 0, 130, WINDOW_Y + 1, GetColor(255, 0, 255));
-        DrawLine(230, 0, 230, WINDOW_Y + 1, GetColor(255, 0, 255));
-        DrawLine(330, 0, 330, WINDOW_Y + 1, GetColor(255, 0, 255));
-        DrawLine(430, 0, 430, WINDOW_Y + 1, GetColor(255, 0, 255));
-        DrawLine(530, 0, 530, WINDOW_Y + 1, GetColor(255, 0, 255));
-        co->View();
-        //ノーツ以外の描画
-        if (co->good1 > 0) {
-            DrawStringToHandle(140, 480 + co->good1, "good", GetColor(255, 255, 255), FontHandle);
+        // Draw lane borders and judgment line
+        DrawBox(0, 0, 130, WINDOW_Y, GetColor(128, 128, 128), TRUE);
+        DrawBox(530, 0, WINDOW_X, WINDOW_Y, GetColor(128, 128, 128), TRUE);
+        DrawBox(130, 570, 531, 620, GetColor(255, 0, 255), FALSE);
+        for (int i = 0; i <= LANE_COUNT; ++i) {
+            const int lineX = 130 + i * 100;
+            DrawLine(lineX, 0, lineX, WINDOW_Y + 1, GetColor(255, 0, 255));
         }
-        if (co->good2 > 0) {
-            DrawStringToHandle(240, 480 + co->good2, "good", GetColor(255, 255, 255), FontHandle);
+
+        stats.UpdateAndDraw();
+
+        // Draw "good" popups and long-note bottom mask boxes
+        for (int lane = 0; lane < LANE_COUNT; ++lane) {
+            if (stats.goodTimer[lane] > 0) {
+                DrawStringToHandle(140 + lane * 100, 480 + stats.goodTimer[lane], "good", GetColor(255, 255, 255), fontHandle);
+            }
+            if (blackTimer[lane] > 0) {
+                DrawBox(131 + lane * 100, 621, 230 + lane * 100, 700, GetColor(0, 0, 0), TRUE);
+                blackTimer[lane]--;
+            }
         }
-        if (co->good3 > 0) {
-            DrawStringToHandle(340, 480 + co->good3, "good", GetColor(255, 255, 255), FontHandle);
+
+        if (stats.autoMode) {
+            DrawStringToHandle(0, 0, "auto", GetColor(255, 255, 255), fontHandle);
         }
-        if (co->good4 > 0) {
-            DrawStringToHandle(440, 480 + co->good4, "good", GetColor(255, 255, 255), FontHandle);
-        }
-        if (black1 > 0) {
-            DrawBox(131, 621, 230, 700, GetColor(0, 0, 0), true);
-        }
-        if (black2 > 0) {
-            DrawBox(231, 621, 330, 700, GetColor(0, 0, 0), true);
-        }
-        if (black3 > 0) {
-            DrawBox(331, 621, 430, 700, GetColor(0, 0, 0), true);
-        }
-        if (black4 > 0) {
-            DrawBox(431, 621, 530, 700, GetColor(0, 0, 0), true);
-        }
-        if (CheckHitKey(KEY_INPUT_D)) {
-            black1 = 2;
-        }
-        if (CheckHitKey(KEY_INPUT_F)) {
-            black2 = 2;
-        }
-        if (CheckHitKey(KEY_INPUT_J)) {
-            black3 = 2;
-        }
-        if (CheckHitKey(KEY_INPUT_K)) {
-            black4 = 2;
-        }
-        //good表示、ロングノーツの下見えなくするやつ
-        if (co->demo == 1) {
-            DrawStringToHandle(0, 0, "auto", GetColor(255, 255, 255), FontHandle);
-        }
-        black1--;
-        black2--;
-        black3--;
-        black4--;
-        if (CheckHitKey(KEY_INPUT_RETURN)) {
-            state = 3;
+
+        if (!anyLive || input.IsTriggered(KEY_INPUT_RETURN)) {
+            state = GameState::Clear;
         }
     }
 
-    void GameClear() {
-        check = false;
+    void UpdateClear() {
+        confirmingStart = false;
         DrawGraph(0, 0, cleargh, TRUE);
-        if (PushSpace()) {
-            StopSoundMem(vtl);
-            StopSoundMem(god);
-            StopSoundMem(idol);
-            StopSoundMem(chelly);
-            StopSoundMem(kick);
-            StopSoundMem(gray);
-            StopSoundMem(bling);
-            StopSoundMem(rgb);
-            state = 4;
+        if (input.IsTriggered(KEY_INPUT_SPACE)) {
+            StopAllSounds();
+            state = GameState::Result;
         }
     }
 
-    void Select() {
-        if (CheckHitKey(KEY_INPUT_RETURN)) {
-            check = true;
-        }
-        sousax();
-        sousay();
-        switch (selectx / 2) {
-        case 0:
-            DrawGraph(0, 0, selectgh1, TRUE);
-            break;
-        case 1:
-            DrawGraph(0, 0, selectgh2, TRUE);
-            break;
-        }
-        //ページで表示画像を変更
-        if (PushDown() && keydown() == 0) {
-            selectmusic[selecty + 1][selectx] = 1;
-            selectmusic[selecty][selectx] = 0;
-            StopSoundMem(vtl);
-            StopSoundMem(god);
-            StopSoundMem(idol);
-            StopSoundMem(chelly);
-            StopSoundMem(kick);
-            StopSoundMem(gray);
-            StopSoundMem(bling);
-            if (selectmusic[0][0]) {
-                SetCurrentPositionSoundMem(1730000, vtl);
-                PlaySoundMem(vtl, DX_PLAYTYPE_BACK, false);
-            }
-            if (selectmusic[0][1]) {
-                SetCurrentPositionSoundMem(1603000, god);
-                PlaySoundMem(god, DX_PLAYTYPE_BACK, false);
-            }
-            if (selectmusic[1][0]) {
-                SetCurrentPositionSoundMem(1250000, kick);
-                PlaySoundMem(kick, DX_PLAYTYPE_BACK, false);
-            }
-            if (selectmusic[1][1]) {
-                SetCurrentPositionSoundMem(1385000, idol);
-                PlaySoundMem(idol, DX_PLAYTYPE_BACK, false);
-            }
-            if (selectmusic[0][2]) {
-                SetCurrentPositionSoundMem(1371000, chelly);
-                PlaySoundMem(chelly, DX_PLAYTYPE_BACK, false);
-            }
-            if (selectmusic[0][3]) {
-                SetCurrentPositionSoundMem(2850000, gray);
-                PlaySoundMem(gray, DX_PLAYTYPE_BACK, false);
-            }
-            if (selectmusic[1][2]) {
-                SetCurrentPositionSoundMem(1497000, bling);
-                PlaySoundMem(bling, DX_PLAYTYPE_BACK, false);
-            }
-        }
-        if (PushUp() && keyup() == 0) {
-            selectmusic[selecty - 1][selectx] = 1;
-            selectmusic[selecty][selectx] = 0;
-            StopSoundMem(vtl);
-            StopSoundMem(god);
-            StopSoundMem(idol);
-            StopSoundMem(chelly);
-            StopSoundMem(kick);
-            StopSoundMem(gray);
-            StopSoundMem(bling);
-            if (selectmusic[0][0]) {
-                SetCurrentPositionSoundMem(1730000, vtl);
-                PlaySoundMem(vtl, DX_PLAYTYPE_BACK, false);
+    void UpdateSelect() {
+        // Draw song select background for the current page
+        DrawGraph(0, 0, (selectX / 2 == 0) ? selectgh1 : selectgh2, TRUE);
 
+        if (!confirmingStart) {
+            bool moved = false;
+            if (input.IsTriggered(KEY_INPUT_DOWN) && selectY < SELECT_Y - 1) {
+                selectY++;
+                moved = true;
             }
-            if (selectmusic[0][1]) {
-                SetCurrentPositionSoundMem(1603000, god);
-                PlaySoundMem(god, DX_PLAYTYPE_BACK, false);
+            if (input.IsTriggered(KEY_INPUT_UP) && selectY > 0) {
+                selectY--;
+                moved = true;
             }
-            if (selectmusic[1][0]) {
-                SetCurrentPositionSoundMem(1250000, kick);
-                PlaySoundMem(kick, DX_PLAYTYPE_BACK, false);
+            if (input.IsTriggered(KEY_INPUT_RIGHT) && selectX < SELECT_X - 1) {
+                selectX++;
+                moved = true;
             }
-            if (selectmusic[1][1]) {
-                SetCurrentPositionSoundMem(1385000, idol);
-                PlaySoundMem(idol, DX_PLAYTYPE_BACK, false);
+            if (input.IsTriggered(KEY_INPUT_LEFT) && selectX > 0) {
+                selectX--;
+                moved = true;
             }
-            if (selectmusic[0][2]) {
-                SetCurrentPositionSoundMem(1371000, chelly);
-                PlaySoundMem(chelly, DX_PLAYTYPE_BACK, false);
+            if (moved) {
+                PlaySelectedPreview();
             }
-            if (selectmusic[0][3]) {
-                SetCurrentPositionSoundMem(2850000, gray);
-                PlaySoundMem(gray, DX_PLAYTYPE_BACK, false);
-            }
-            if (selectmusic[1][2]) {
-                SetCurrentPositionSoundMem(1497000, bling);
-                PlaySoundMem(bling, DX_PLAYTYPE_BACK, false);
-            }
-        }
-        if (PushRight() && keyright() == 0) {
-            selectmusic[selecty][selectx + 1] = 1;
-            selectmusic[selecty][selectx] = 0;
-            StopSoundMem(vtl);
-            StopSoundMem(god);
-            StopSoundMem(idol);
-            StopSoundMem(chelly);
-            StopSoundMem(kick);
-            StopSoundMem(gray);
-            StopSoundMem(bling);
-            if (selectmusic[0][0]) {
-                SetCurrentPositionSoundMem(1730000, vtl);
-                PlaySoundMem(vtl, DX_PLAYTYPE_BACK, false);
 
-            }
-            if (selectmusic[0][1]) {
-                SetCurrentPositionSoundMem(1603000, god);
-                PlaySoundMem(god, DX_PLAYTYPE_BACK, false);
-            }
-            if (selectmusic[1][0]) {
-                SetCurrentPositionSoundMem(1250000, kick);
-                PlaySoundMem(kick, DX_PLAYTYPE_BACK, false);
-            }
-            if (selectmusic[1][1]) {
-                SetCurrentPositionSoundMem(1385000, idol);
-                PlaySoundMem(idol, DX_PLAYTYPE_BACK, false);
-            }
-            if (selectmusic[0][2]) {
-                SetCurrentPositionSoundMem(1371000, chelly);
-                PlaySoundMem(chelly, DX_PLAYTYPE_BACK, false);
-            }
-            if (selectmusic[0][3]) {
-                SetCurrentPositionSoundMem(2850000, gray);
-                PlaySoundMem(gray, DX_PLAYTYPE_BACK, false);
-            }
-            if (selectmusic[1][2]) {
-                SetCurrentPositionSoundMem(1497000, bling);
-                PlaySoundMem(bling, DX_PLAYTYPE_BACK, false);
+            if (input.IsTriggered(KEY_INPUT_RETURN)) {
+                confirmingStart = true;
             }
         }
-        if (PushLeft() && keyleft() == 0) {
-            selectmusic[selecty][selectx - 1] = 1;
-            selectmusic[selecty][selectx] = 0;
-            StopSoundMem(vtl);
-            StopSoundMem(god);
-            StopSoundMem(idol);
-            StopSoundMem(chelly);
-            StopSoundMem(kick);
-            StopSoundMem(gray);
-            StopSoundMem(bling);
-            if (selectmusic[0][0]) {
-                SetCurrentPositionSoundMem(1730000, vtl);
-                PlaySoundMem(vtl, DX_PLAYTYPE_BACK, false);
-            }
-            if (selectmusic[0][1]) {
-                SetCurrentPositionSoundMem(1603000, god);
-                PlaySoundMem(god, DX_PLAYTYPE_BACK, false);
-            }
-            if (selectmusic[1][0]) {
-                SetCurrentPositionSoundMem(1250000, kick);
-                PlaySoundMem(kick, DX_PLAYTYPE_BACK, false);
-            }
-            if (selectmusic[1][1]) {
-                SetCurrentPositionSoundMem(1385000, idol);
-                PlaySoundMem(idol, DX_PLAYTYPE_BACK, false);
-            }
-            if (selectmusic[0][2]) {
-                SetCurrentPositionSoundMem(1371000, chelly);
-                PlaySoundMem(chelly, DX_PLAYTYPE_BACK, false);
-            }
-            if (selectmusic[0][3]) {
-                SetCurrentPositionSoundMem(2850000, gray);
-                PlaySoundMem(gray, DX_PLAYTYPE_BACK, false);
-            }
-            if (selectmusic[1][2]) {
-                SetCurrentPositionSoundMem(1497000, bling);
-                PlaySoundMem(bling, DX_PLAYTYPE_BACK, false);
-            }
-        }
-        //ボタン押して端っこじゃなかったら移動
-        if (check) {
-            DrawBox(0, 0, 640, 700, GetColor(0, 0, 0), true);
+
+        if (confirmingStart) {
+            DrawBox(0, 0, WINDOW_X, WINDOW_Y, GetColor(0, 0, 0), TRUE);
             DrawGraph(0, 0, checkgh, TRUE);
-            if (CheckHitKey(KEY_INPUT_SPACE)) {
-                if (selectmusic[0][0]) {
-                    longnote = 0;
-                    for (int j = 0; j < LIVE_Y; j++) {
-                        for (int i = 0; i < LIVE_X; i++) {
-                            if (live[i][j] == 1) {
-                                switch (j) {
-                                case 0:
-                                    bl1[i] = new Blue1(140, ((LIVE * 780) - (i * VTLNOTE) + VTLZ + ZURE));
-                                    break;
-                                case 1:
-                                    bl2[i] = new Blue2(240, ((LIVE * 780) - (i * VTLNOTE) + VTLZ + ZURE));
-                                    break;
-                                case 2:
-                                    bl3[i] = new Blue3(340, ((LIVE * 780) - (i * VTLNOTE) + VTLZ + ZURE));
-                                    break;
-                                case 3:
-                                    bl4[i] = new Blue4(440, ((LIVE * 780) - (i * VTLNOTE) + VTLZ + ZURE));
-                                    break;
-                                }
-                            }
-                            else if (live[i][j] > 0) {
-                                switch (j) {
-                                case 0:
-                                    gr1[i] = new Green1(140, ((LIVE * 780) - ((i + live[i][j] - 1) * VTLNOTE)) + VTLZ + ZURE, live[i][j], longnote);
-                                    break;
-                                case 1:
-                                    gr2[i] = new Green2(240, ((LIVE * 780) - ((i + live[i][j] - 1) * VTLNOTE)) + VTLZ + ZURE, live[i][j], longnote);
-                                    break;
-                                case 2:
-                                    gr3[i] = new Green3(340, ((LIVE * 780) - ((i + live[i][j] - 1) * VTLNOTE)) + VTLZ + ZURE, live[i][j], longnote);
-                                    break;
-                                case 3:
-                                    gr4[i] = new Green4(440, ((LIVE * 780) - ((i + live[i][j] - 1) * VTLNOTE)) + VTLZ + ZURE, live[i][j], longnote);
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    bl5[1] = new Blue5(140, ((LIVE * 780) - (171.5 - 6) * VTLNOTE) + VTLZ + ZURE);
-                    bl6[0] = new Blue6(240, ((LIVE * 780) - (587.5 - 6) * VTLNOTE) + VTLZ + ZURE);
-                    bl5[0] = new Blue5(140, ((LIVE * 780) - (575.5 - 6) * VTLNOTE) + VTLZ + ZURE);
-                    bl7[0] = new Blue7(340, ((LIVE * 780) - (571.5 - 6) * VTLNOTE) + VTLZ + ZURE);
-                    bl7[1] = new Blue7(340, ((LIVE * 780) - (603.5 - 6) * VTLNOTE) + VTLZ + ZURE);
-                    bl8[0] = new Blue8(440, ((LIVE * 780) - (591.5 - 6) * VTLNOTE) + VTLZ + ZURE);
-                    bl8[1] = new Blue8(440, ((LIVE * 780) - (555.5 - 6) * VTLNOTE) + VTLZ + ZURE);
-                    //                re[0] = new Red(440, ((LIVE * 780) - 1 * VTLNOTE) + vtlz + zure);
-                    SetCurrentPositionSoundMem(24000 * LIVE, vtl);
-                    PlaySoundMem(vtl, DX_PLAYTYPE_BACK, false);
-                    state = 1;
-                }
-                else if (selectmusic[0][1]) {
-                    longnote = 1;
-                    for (int j = 0; j < GOD_Y; j++) {
-                        for (int i = 0; i < GOD_X; i++) {
-                            if (knows[i][j] == 1) {
-                                switch (j) {
-                                case 0:
-                                    bl1[i] = new Blue1(140, ((KNOWS - 3.5) * 780) - (i * KNOWNOTE) + KNOWSZ + ZURE);
-                                    break;
-                                case 1:
-                                    bl2[i] = new Blue2(240, ((KNOWS - 3.5) * 780) - (i * KNOWNOTE) + KNOWSZ + ZURE);
-                                    break;
-                                case 2:
-                                    bl3[i] = new Blue3(340, ((KNOWS - 3.5) * 780) - (i * KNOWNOTE) + KNOWSZ + ZURE);
-                                    break;
-                                case 3:
-                                    bl4[i] = new Blue4(440, ((KNOWS - 3.5) * 780) - (i * KNOWNOTE) + KNOWSZ + ZURE);
-                                    break;
-                                }
-                            }
-                            else if (knows[i][j] > 0) {
-                                switch (j) {
-                                case 0:
-                                    gr1[i] = new Green1(140, ((KNOWS - 3.5) * 780) - ((i + knows[i][j] - 1) * KNOWNOTE) + KNOWSZ + ZURE, knows[i][j], longnote);
-                                    break;
-                                case 1:
-                                    gr2[i] = new Green2(240, ((KNOWS - 3.5) * 780) - ((i + knows[i][j] - 1) * KNOWNOTE) + KNOWSZ + ZURE, knows[i][j], longnote);
-                                    break;
-                                case 2:
-                                    gr3[i] = new Green3(340, ((KNOWS - 3.5) * 780) - ((i + knows[i][j] - 1) * KNOWNOTE) + KNOWSZ + ZURE, knows[i][j], longnote);
-                                    break;
-                                case 3:
-                                    gr4[i] = new Green4(440, ((KNOWS - 3.5) * 780) - ((i + knows[i][j] - 1) * KNOWNOTE) + KNOWSZ + ZURE, knows[i][j], longnote);
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    bl6[0] = new Blue6(240, ((KNOWS - 3.5) * 780) - 96.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl7[0] = new Blue7(340, ((KNOWS - 3.5) * 780) - 98.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl6[1] = new Blue6(240, ((KNOWS - 3.5) * 780) - 100.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl7[1] = new Blue7(340, ((KNOWS - 3.5) * 780) - 102.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl6[2] = new Blue6(240, ((KNOWS - 3.5) * 780) - 104.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl7[2] = new Blue7(340, ((KNOWS - 3.5) * 780) - 106.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl6[3] = new Blue6(240, ((KNOWS - 3.5) * 780) - 108.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl7[3] = new Blue7(340, ((KNOWS - 3.5) * 780) - 110.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl6[4] = new Blue6(240, ((KNOWS - 3.5) * 780) - 114.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl7[4] = new Blue7(340, ((KNOWS - 3.5) * 780) - 112.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl6[5] = new Blue6(240, ((KNOWS - 3.5) * 780) - 118.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl7[5] = new Blue7(340, ((KNOWS - 3.5) * 780) - 116.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl6[6] = new Blue6(240, ((KNOWS - 3.5) * 780) - 122.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl7[6] = new Blue7(340, ((KNOWS - 3.5) * 780) - 120.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl6[7] = new Blue6(240, ((KNOWS - 3.5) * 780) - 126.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl7[7] = new Blue7(340, ((KNOWS - 3.5) * 780) - 124.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl7[8] = new Blue7(340, ((KNOWS - 3.5) * 780) - 224.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl7[9] = new Blue7(340, ((KNOWS - 3.5) * 780) - 226.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl7[10] = new Blue7(340, ((KNOWS - 3.5) * 780) - 228.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl7[11] = new Blue7(340, ((KNOWS - 3.5) * 780) - 230.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl7[12] = new Blue7(340, ((KNOWS - 3.5) * 780) - 232.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl7[13] = new Blue7(340, ((KNOWS - 3.5) * 780) - 234.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl7[14] = new Blue7(340, ((KNOWS - 3.5) * 780) - 236.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl7[15] = new Blue7(340, ((KNOWS - 3.5) * 780) - 238.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl6[8] = new Blue6(240, ((KNOWS - 3.5) * 780) - 1706.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl7[16] = new Blue7(340, ((KNOWS - 3.5) * 780) - 1708.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl6[9] = new Blue6(240, ((KNOWS - 3.5) * 780) - 1710.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl7[17] = new Blue7(340, ((KNOWS - 3.5) * 780) - 1712.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl6[10] = new Blue6(240, ((KNOWS - 3.5) * 780) - 1714.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl7[18] = new Blue7(340, ((KNOWS - 3.5) * 780) - 1716.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl6[11] = new Blue6(240, ((KNOWS - 3.5) * 780) - 1718.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    bl7[19] = new Blue7(340, ((KNOWS - 3.5) * 780) - 1720.5 * KNOWNOTE + KNOWSZ + ZURE);
-                    SetCurrentPositionSoundMem(24000 * KNOWS, god);
-                    PlaySoundMem(god, DX_PLAYTYPE_BACK, false);
-                    state = 1;
-                }
-                else if (selectmusic[1][0]) {
-                    longnote = 3;
-                    for (int j = 0; j < KICK_Y; j++) {
-                        for (int i = 0; i < KICK_X; i++) {
-                            if (back[i][j] == 1) {
-                                switch (j) {
-                                case 0:
-                                    bl1[i] = new Blue1(140, ((KICK * 780) - (i * KICKNOTE)) + KICKZ + ZURE);
-                                    break;
-                                case 1:
-                                    bl2[i] = new Blue2(240, ((KICK * 780) - (i * KICKNOTE)) + KICKZ + ZURE);
-                                    break;
-                                case 2:
-                                    bl3[i] = new Blue3(340, ((KICK * 780) - (i * KICKNOTE)) + KICKZ + ZURE);
-                                    break;
-                                case 3:
-                                    bl4[i] = new Blue4(440, ((KICK * 780) - (i * KICKNOTE)) + KICKZ + ZURE);
-                                    break;
-                                }
-                            }
-                            else if (back[i][j] > 0) {
-                                switch (j) {
-                                case 0:
-                                    gr1[i] = new Green1(140, ((KICK * 780) - ((i + back[i][j] - 1) * KICKNOTE)) + KICKZ + ZURE, back[i][j], longnote);
-                                    break;
-                                case 1:
-                                    gr2[i] = new Green2(240, ((KICK * 780) - ((i + back[i][j] - 1) * KICKNOTE)) + KICKZ + ZURE, back[i][j], longnote);
-                                    break;
-                                case 2:
-                                    gr3[i] = new Green3(340, ((KICK * 780) - ((i + back[i][j] - 1) * KICKNOTE)) + KICKZ + ZURE, back[i][j], longnote);
-                                    break;
-                                case 3:
-                                    gr4[i] = new Green4(440, ((KICK * 780) - ((i + back[i][j] - 1) * KICKNOTE)) + KICKZ + ZURE, back[i][j], longnote);
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    SetCurrentPositionSoundMem(24000 * KICK, kick);
-                    PlaySoundMem(kick, DX_PLAYTYPE_BACK, false);
-                    state = 1;
-                }
-                else if (selectmusic[1][1]) {
-                    longnote = 2;
-                    for (int j = 0; j < IDOL_Y; j++) {
-                        for (int i = 0; i < IDOL_X; i++) {
-                            if (osi[i][j] == 1) {
-                                switch (j) {
-                                case 0:
-                                    bl1[i] = new Blue1(140, ((IDOL * 780) - (i * IDOLNOTE)) + IDOLZ + ZURE);
-                                    break;
-                                case 1:
-                                    bl2[i] = new Blue2(240, ((IDOL * 780) - (i * IDOLNOTE)) + IDOLZ + ZURE);
-                                    break;
-                                case 2:
-                                    bl3[i] = new Blue3(340, ((IDOL * 780) - (i * IDOLNOTE)) + IDOLZ + ZURE);
-                                    break;
-                                case 3:
-                                    bl4[i] = new Blue4(440, ((IDOL * 780) - (i * IDOLNOTE)) + IDOLZ + ZURE);
-                                    break;
-                                }
-                            }
-                            else if (osi[i][j] > 0) {
-                                switch (j) {
-                                case 0:
-                                    gr1[i] = new Green1(140, ((IDOL * 780) - ((i + osi[i][j] - 1) * IDOLNOTE)) + IDOLZ + ZURE, osi[i][j], longnote);
-                                    break;
-                                case 1:
-                                    gr2[i] = new Green2(240, ((IDOL * 780) - ((i + osi[i][j] - 1) * IDOLNOTE)) + IDOLZ + ZURE, osi[i][j], longnote);
-                                    break;
-                                case 2:
-                                    gr3[i] = new Green3(340, ((IDOL * 780) - ((i + osi[i][j] - 1) * IDOLNOTE)) + IDOLZ + ZURE, osi[i][j], longnote);
-                                    break;
-                                case 3:
-                                    gr4[i] = new Green4(440, ((IDOL * 780) - ((i + osi[i][j] - 1) * IDOLNOTE)) + IDOLZ + ZURE, osi[i][j], longnote);
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    bl5[0] = new Blue5(140, ((IDOL * 780) - (495.5 - 6) * IDOLNOTE) + IDOLZ + ZURE);
-                    bl6[0] = new Blue6(240, ((IDOL * 780) - (167.5 - 6) * IDOLNOTE) + IDOLZ + ZURE);
-                    bl6[1] = new Blue6(240, ((IDOL * 780) - (199.5 - 6) * IDOLNOTE) + IDOLZ + ZURE);
-                    bl7[0] = new Blue7(340, ((IDOL * 780) - (175.5 - 6) * IDOLNOTE) + IDOLZ + ZURE);
-                    bl7[1] = new Blue7(340, ((IDOL * 780) - (207.5 - 6) * IDOLNOTE) + IDOLZ + ZURE);
-                    bl8[0] = new Blue8(440, ((IDOL * 780) - (495.5 - 6) * IDOLNOTE) + IDOLZ + ZURE);
-                    SetCurrentPositionSoundMem(24000 * IDOL, idol);
-                    PlaySoundMem(idol, DX_PLAYTYPE_BACK, false);
-                    state = 1;
-                }
-                else if (selectmusic[0][2]) {
-                    longnote = 4;
-                    for (int j = 0; j < CHELLY_Y; j++) {
-                        for (int i = 0; i < CHELLY_X; i++) {
-                            if (blossom[i][j] == 1) {
-                                switch (j) {
-                                case 0:
-                                    bl1[i] = new Blue1(140, ((CHELLY * 780) - (i * CHELLYNOTE)) + CHELLYZ + ZURE);
-                                    break;
-                                case 1:
-                                    bl2[i] = new Blue2(240, ((CHELLY * 780) - (i * CHELLYNOTE)) + CHELLYZ + ZURE);
-                                    break;
-                                case 2:
-                                    bl3[i] = new Blue3(340, ((CHELLY * 780) - (i * CHELLYNOTE)) + CHELLYZ + ZURE);
-                                    break;
-                                case 3:
-                                    bl4[i] = new Blue4(440, ((CHELLY * 780) - (i * CHELLYNOTE)) + CHELLYZ + ZURE);
-                                    break;
-                                }
-                            }
-                            else if (blossom[i][j] > 0) {
-                                switch (j) {
-                                case 0:
-                                    gr1[i] = new Green1(140, ((CHELLY * 780) - ((i + blossom[i][j] - 1) * CHELLYNOTE)) + CHELLYZ + ZURE, blossom[i][j], longnote);
-                                    break;
-                                case 1:
-                                    gr2[i] = new Green2(240, ((CHELLY * 780) - ((i + blossom[i][j] - 1) * CHELLYNOTE)) + CHELLYZ + ZURE, blossom[i][j], longnote);
-                                    break;
-                                case 2:
-                                    gr3[i] = new Green3(340, ((CHELLY * 780) - ((i + blossom[i][j] - 1) * CHELLYNOTE)) + CHELLYZ + ZURE, blossom[i][j], longnote);
-                                    break;
-                                case 3:
-                                    gr4[i] = new Green4(440, ((CHELLY * 780) - ((i + blossom[i][j] - 1) * CHELLYNOTE)) + CHELLYZ + ZURE, blossom[i][j], longnote);
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    SetCurrentPositionSoundMem(24000 * CHELLY, chelly);
-                    PlaySoundMem(chelly, DX_PLAYTYPE_BACK, false);
-                    state = 1;
-                }
-                else if (selectmusic[0][3]) {
-                    longnote = 5;
-                    for (int j = 0; j < GRAY_Y; j++) {
-                        for (int i = 0; i < GRAY_X; i++) {
-                            if (hai[i][j] == 1) {
-                                switch (j) {
-                                case 0:
-                                    bl1[i] = new Blue1(140, ((GRAY * 780) - (i * GRAYNOTE)) + GRAYZ + ZURE);
-                                    break;
-                                case 1:
-                                    bl2[i] = new Blue2(240, ((GRAY * 780) - (i * GRAYNOTE)) + GRAYZ + ZURE);
-                                    break;
-                                case 2:
-                                    bl3[i] = new Blue3(340, ((GRAY * 780) - (i * GRAYNOTE)) + GRAYZ + ZURE);
-                                    break;
-                                case 3:
-                                    bl4[i] = new Blue4(440, ((GRAY * 780) - (i * GRAYNOTE)) + GRAYZ + ZURE);
-                                    break;
-                                }
-                            }
-                            else if (hai[i][j] > 0) {
-                                switch (j) {
-                                case 0:
-                                    gr1[i] = new Green1(140, ((GRAY * 780) - ((i + hai[i][j] - 1) * GRAYNOTE)) + GRAYZ + ZURE, hai[i][j], longnote);
-                                    break;
-                                case 1:
-                                    gr2[i] = new Green2(240, ((GRAY * 780) - ((i + hai[i][j] - 1) * GRAYNOTE)) + GRAYZ + ZURE, hai[i][j], longnote);
-                                    break;
-                                case 2:
-                                    gr3[i] = new Green3(340, ((GRAY * 780) - ((i + hai[i][j] - 1) * GRAYNOTE)) + GRAYZ + ZURE, hai[i][j], longnote);
-                                    break;
-                                case 3:
-                                    gr4[i] = new Green4(440, ((GRAY * 780) - ((i + hai[i][j] - 1) * GRAYNOTE)) + GRAYZ + ZURE, hai[i][j], longnote);
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    SetCurrentPositionSoundMem(24000 * GRAY, gray);
-                    PlaySoundMem(gray, DX_PLAYTYPE_BACK, false);
-                    state = 1;
-                }
-                else if (selectmusic[1][2]) {
-                    longnote = 6;
-                    for (int j = 0; j < BLING_Y; j++) {
-                        for (int i = 0; i < BLING_X; i++) {
-                            if (bom[i][j] == 1) {
-                                switch (j) {
-                                case 0:
-                                    bl1[i] = new Blue1(140, ((BLING * 780) - (i * BLINGNOTE)) + BLINGZ + ZURE);
-                                    break;
-                                case 1:
-                                    bl2[i] = new Blue2(240, ((BLING * 780) - (i * BLINGNOTE)) + BLINGZ + ZURE);
-                                    break;
-                                case 2:
-                                    bl3[i] = new Blue3(340, ((BLING * 780) - (i * BLINGNOTE)) + BLINGZ + ZURE);
-                                    break;
-                                case 3:
-                                    bl4[i] = new Blue4(440, ((BLING * 780) - (i * BLINGNOTE)) + BLINGZ + ZURE);
-                                    break;
-                                }
-                            }
-                            else if (bom[i][j] > 0) {
-                                switch (j) {
-                                case 0:
-                                    gr1[i] = new Green1(140, ((BLING * 780) - ((i + bom[i][j] - 1) * BLINGNOTE)) + BLINGZ + ZURE, bom[i][j], longnote);
-                                    break;
-                                case 1:
-                                    gr2[i] = new Green2(240, ((BLING * 780) - ((i + bom[i][j] - 1) * BLINGNOTE)) + BLINGZ + ZURE, bom[i][j], longnote);
-                                    break;
-                                case 2:
-                                    gr3[i] = new Green3(340, ((BLING * 780) - ((i + bom[i][j] - 1) * BLINGNOTE)) + BLINGZ + ZURE, bom[i][j], longnote);
-                                    break;
-                                case 3:
-                                    gr4[i] = new Green4(440, ((BLING * 780) - ((i + bom[i][j] - 1) * BLINGNOTE)) + BLINGZ + ZURE, bom[i][j], longnote);
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    SetCurrentPositionSoundMem(24000 * BLING, bling);
-                    PlaySoundMem(bling, DX_PLAYTYPE_BACK, false);
-                    state = 1;
-                }
-                else if (selectmusic[1][3]) {
-                longnote = 7;
-                for (int j = 0; j < RGB_Y; j++) {
-                    for (int i = 0; i < RGB_X; i++) {
-                        if (san[i][j] == 1) {
-                            switch (j) {
-                            case 0:
-                                bl1[i] = new Blue1(140, ((RGB * 780) - (i * RGBNOTE)) + RGBZ + ZURE);
-                                break;
-                            case 1:
-                                bl2[i] = new Blue2(240, ((RGB * 780) - (i * RGBNOTE)) + RGBZ + ZURE);
-                                break;
-                            case 2:
-                                bl3[i] = new Blue3(340, ((RGB * 780) - (i * RGBNOTE)) + RGBZ + ZURE);
-                                break;
-                            case 3:
-                                bl4[i] = new Blue4(440, ((RGB * 780) - (i * RGBNOTE)) + RGBZ + ZURE);
-                                break;
-                            }
-                        }
-                        else if (san[i][j] > 0) {
-                            switch (j) {
-                            case 0:
-                                gr1[i] = new Green1(140, ((RGB * 780) - ((i + san[i][j] - 1) * RGBNOTE)) + RGBZ + ZURE, san[i][j], longnote);
-                                break;
-                            case 1:
-                                gr2[i] = new Green2(240, ((RGB * 780) - ((i + san[i][j] - 1) * RGBNOTE)) + RGBZ + ZURE, san[i][j], longnote);
-                                break;
-                            case 2:
-                                gr3[i] = new Green3(340, ((RGB * 780) - ((i + san[i][j] - 1) * RGBNOTE)) + RGBZ + ZURE, san[i][j], longnote);
-                                break;
-                            case 3:
-                                gr4[i] = new Green4(440, ((RGB * 780) - ((i + san[i][j] - 1) * RGBNOTE)) + RGBZ + ZURE, san[i][j], longnote);
-                                break;
-                            }
-                        }
-                    }
-                }
-                SetCurrentPositionSoundMem(24000 * RGB, rgb);
-                PlaySoundMem(rgb, DX_PLAYTYPE_BACK, false);
-                state = 1;
-                }
-
+            if (input.IsTriggered(KEY_INPUT_SPACE)) {
+                StartSelectedSong();
             }
         }
-        //enter押したら曲開始
         else {
-            switch (selectx % 2) {
-            case 0:
-                DrawTriangle(trix, triy, trix - 10, triy - 10, trix + 10, triy - 10, GetColor(255, 255, 255), true);
-                break;
-            case 1:
-                DrawTriangle(trix + 300, triy, trix - 10 + 300, triy - 10, trix + 10 + 300, triy - 10, GetColor(255, 255, 255), true);
-                break;
-            }
+            const int triX = 180 + (selectX % 2) * 300;
+            const int triY = (selectY == 0) ? 70 : 340;
+            DrawTriangle(triX, triY, triX - 10, triY - 10, triX + 10, triY - 10, GetColor(255, 255, 255), TRUE);
         }
-        //矢印のx方向管理
     }
 
-    void Result() {
+    void UpdateResult() {
         DrawFormatString(0, 50, GetColor(255, 255, 255), "Result");
-        DrawFormatString(0, 250, GetColor(255, 255, 255), "good %d", co->good);
-        DrawFormatString(0, 450, GetColor(255, 255, 255), "miss %d", co->miss);
+        DrawFormatString(0, 250, GetColor(255, 255, 255), "good %d", stats.good);
+        DrawFormatString(0, 450, GetColor(255, 255, 255), "miss %d", stats.miss);
         DrawFormatString(300, 600, GetColor(255, 255, 255), "push Space");
-        if (PushSpace()) {
-            state = 2;
-            co->good = 0;
-            co->miss = 0;
-            co->combo = 0;
+        if (input.IsTriggered(KEY_INPUT_SPACE)) {
+            stats.Reset();
+            state = GameState::Title;
         }
     }
 
-    void Title() {
+    void UpdateTitle() {
         DrawGraph(0, 0, titlegh, TRUE);
-        if (PushSpace()) {
-            state = 6;
-        }
-        if (CheckHitKey(KEY_INPUT_P)) {
-            WaitTimer(500);
-            state = 7;
-            bl9[1] = new Blue9(340, 338);
+        if (input.IsTriggered(KEY_INPUT_SPACE)) {
+            state = GameState::HowToPlay;
         }
     }
 
-    void How() {
-            DrawGraph(0, 170, howgh, TRUE);
-        if (PushSpace()) {
-            state = 5;
-            for (int i = 0; i < 2;i++) {
-                for (int j = 0; j < 4;j++) {
-                    selectmusic[i][j] = 0;
-                }
-            }
-            selectmusic[0][0] = 1;
-            SetCurrentPositionSoundMem(1730000, vtl);
-            PlaySoundMem(vtl, DX_PLAYTYPE_BACK, false);
+    void UpdateHowToPlay() {
+        DrawGraph(0, 170, howgh, TRUE);
+        if (input.IsTriggered(KEY_INPUT_SPACE)) {
+            selectX = 0;
+            selectY = 0;
+            confirmingStart = false;
+            PlaySelectedPreview();
+            state = GameState::Select;
         }
-    }
-
-    void Speed() {
-        //DrawGraph(90, 0, gamegh, TRUE);
-        //DrawBox(0, 0, 130, WINDOW_Y, GetColor(128, 128, 128), true);
-        //DrawBox(530, 0, WINDOW_X, WINDOW_Y, GetColor(128, 128, 128), true);
-        //DrawBox(130, 570, 531, 620, GetColor(255, 0, 255), false);
-        //DrawLine(130, 0, 130, WINDOW_Y + 1, GetColor(255, 0, 255));
-        //DrawLine(230, 0, 230, WINDOW_Y + 1, GetColor(255, 0, 255));
-        //DrawLine(330, 0, 330, WINDOW_Y + 1, GetColor(255, 0, 255));
-        //DrawLine(430, 0, 430, WINDOW_Y + 1, GetColor(255, 0, 255));
-        //DrawLine(530, 0, 530, WINDOW_Y + 1, GetColor(255, 0, 255));
-        //bl9[1]->All();
-        //if (CheckHitKey(KEY_INPUT_UP) && mo->speed < 6) {
-        //    mo->speed++;
-        //}
-        //if (CheckHitKey(KEY_INPUT_DOWN) && mo->speed > 1) {
-        //    mo->speed--;
-        //}
-        //if (CheckHitKey(KEY_INPUT_RETURN)) {
-        //    state = 2;
-        //}
-    }
-
-    void All() {
-        if (state == 1)Game();
-        if (state == 2)Title();
-        if (state == 3)GameClear();
-        if (state == 4)Result();
-        if (state == 5)Select();
-        if (state == 6)How();
-        if (state == 7)Speed();
     }
 };
 
@@ -1390,22 +396,27 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     LPSTR lpCmdLine, int nCmdShow) {
     ChangeWindowMode(TRUE);
     SetGraphMode(WINDOW_X, WINDOW_Y, 32);
-    if (DxLib_Init() == -1)return -1;
+    if (DxLib_Init() == -1) return -1;
     SetDrawScreen(DX_SCREEN_BACK);
-    GameControl* ga = new GameControl();
+
+    auto game = std::make_unique<GameControl>();
 
     while (ProcessMessage() != -1) {
-        int startTime = GetNowCount();
+        const int startTime = GetNowCount();
         ScreenFlip();
         ClearDrawScreen();
 
-        ga->All();
+        game->Update();
 
-        if (CheckHitKey(KEY_INPUT_ESCAPE) == 1)break;
-        int endTime = GetNowCount();
-        WaitTimer((1000 / 60) - (endTime - startTime));
+        if (CheckHitKey(KEY_INPUT_ESCAPE) == 1) break;
+        const int elapsed = GetNowCount() - startTime;
+        const int waitMs = (1000 / 60) - elapsed;
+        if (waitMs > 0) {
+            WaitTimer(waitMs);
+        }
     }
-    delete ga;
+
+    game.reset();
     DxLib_End();
     return 0;
 }

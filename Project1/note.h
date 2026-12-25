@@ -2,7 +2,7 @@
 #include "DxLib.h"
 #include <array>
 
-constexpr float VTLNOTE = 149.9f; // ノーツとノーツの間のピクセル数
+constexpr float VTLNOTE = 149.9f; // Pixel spacing between notes
 constexpr float IDOLNOTE = 140.8f;
 constexpr float CHELLYNOTE = 152.2f;
 constexpr float KICKNOTE = 114.7f;
@@ -131,7 +131,7 @@ struct PlayStats {
         if (combo > 99) {
             r = 150;
         }
-        else if (combo < 100 && r != 255) {
+        else {
             r = 0;
         }
         for (int& timer : goodTimer) {
